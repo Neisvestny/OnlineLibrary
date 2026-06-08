@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { Repository } from 'typeorm';
+import { Repository, IsNull } from 'typeorm';
 import { User } from '../../database/entities/user.entity';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -27,6 +27,7 @@ export class AuthService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    await this.backfillMissingEmails();
     await this.seedDemoUser();
   }
 
@@ -97,7 +98,7 @@ export class AuthService implements OnModuleInit {
       user: {
         id: user.id,
         username: user.username,
-        email: user.email,
+        email: user.email ?? `${user.username}@library.local`,
         avatarUrl: user.avatarUrl ?? null,
       },
     };
@@ -117,12 +118,27 @@ export class AuthService implements OnModuleInit {
     return { available: !exists };
   }
 
+  private async backfillMissingEmails() {
+    const usersWithoutEmail = await this.usersRepository.find({
+      where: { email: IsNull() },
+    });
+
+    for (const user of usersWithoutEmail) {
+      user.email = `${user.username}@library.local`;
+      await this.usersRepository.save(user);
+    }
+  }
+
   private async seedDemoUser() {
     const existing = await this.usersRepository.findOne({
       where: { username: DEMO_USERNAME },
     });
 
     if (existing) {
+      if (!existing.email) {
+        existing.email = DEMO_EMAIL;
+        await this.usersRepository.save(existing);
+      }
       return;
     }
 

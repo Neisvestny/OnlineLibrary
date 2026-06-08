@@ -3,6 +3,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { isAxiosError } from 'axios';
@@ -32,10 +33,37 @@ export interface BookDetailDto extends BookSummaryDto {
   readingStatus: string | null;
 }
 
+const OPEN_LIBRARY_MIN_INTERVAL_MS = 1000;
+const DEFAULT_CATALOG_QUERY = 'subject:fiction';
+
+class ThrottledQueue {
+  private chain: Promise<unknown> = Promise.resolve();
+
+  schedule<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(async () => {
+      const result = await fn();
+      await delay(OPEN_LIBRARY_MIN_INTERVAL_MS);
+      return result;
+    });
+    this.chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 @Injectable()
 export class OpenLibraryService {
   private readonly logger = new Logger(OpenLibraryService.name);
   private readonly baseUrl: string;
+  private readonly queue = new ThrottledQueue();
 
   constructor(
     private readonly configService: ConfigService,
@@ -50,25 +78,40 @@ export class OpenLibraryService {
     limit = 20,
   ): Promise<{ items: BookSummaryDto[]; total: number }> {
     const trimmed = q.trim();
-    const cacheKey = this.cache.buildSearchKey(trimmed, page, limit);
-    const cached = this.cache.get<{ items: BookSummaryDto[]; total: number }>(cacheKey);
+    const effectiveQuery = trimmed || DEFAULT_CATALOG_QUERY;
+
+    const cacheKey = trimmed
+      ? this.cache.buildSearchKey(trimmed, page, limit)
+      : this.cache.buildSearchKey(`__catalog__:${DEFAULT_CATALOG_QUERY}`, page, limit);
+    const cached = this.cache.get<{ items: BookSummaryDto[]; total: number }>(
+      cacheKey,
+    );
     if (cached) {
       return cached;
     }
 
-    const response = await this.get<OlSearchResponse>(`${this.baseUrl}/search.json`, {
-      q: trimmed,
-      page,
-      limit,
-    });
+    try {
+      const response = await this.throttledGet<OlSearchResponse>(
+        `${this.baseUrl}/search.json`,
+        { q: effectiveQuery, page, limit },
+      );
 
-    const items = response.docs
-      .map((doc) => this.mapSearchDoc(doc))
-      .filter((book): book is BookSummaryDto => book !== null);
+      const items = response.docs
+        .map((doc) => this.mapSearchDoc(doc))
+        .filter((book): book is BookSummaryDto => book !== null);
 
-    const result = { items, total: response.numFound };
-    this.cache.set(cacheKey, result);
-    return result;
+      const result = { items, total: response.numFound };
+      this.cache.set(cacheKey, result);
+      return result;
+    } catch (error: unknown) {
+      this.logger.error(
+        'Open Library search request failed',
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw new ServiceUnavailableException(
+        'Book search is temporarily unavailable',
+      );
+    }
   }
 
   async getWork(olid: string): Promise<BookSummaryDto> {
@@ -79,7 +122,10 @@ export class OpenLibraryService {
       return cached;
     }
 
-    const work = await this.get<OlWorkResponse>(`${this.baseUrl}/works/${normalized}.json`);
+    const work = await this.throttledGet<OlWorkResponse>(
+      `${this.baseUrl}/works/${normalized}.json`,
+    );
+
     const authors = await this.resolveAuthorNames(work.authors ?? []);
     const book = this.mapWork(normalized, work, authors);
     this.cache.set(cacheKey, book);
@@ -87,21 +133,35 @@ export class OpenLibraryService {
   }
 
   extractOlid(keyOrOlid: string): string | null {
-    if (!keyOrOlid) return null;
-    if (keyOrOlid.startsWith('/works/')) return keyOrOlid.replace('/works/', '');
-    if (/^OL\d+W$/i.test(keyOrOlid)) return keyOrOlid.toUpperCase();
+    if (!keyOrOlid) {
+      return null;
+    }
+
+    if (keyOrOlid.startsWith('/works/')) {
+      return keyOrOlid.replace('/works/', '');
+    }
+
+    if (/^OL\d+W$/i.test(keyOrOlid)) {
+      return keyOrOlid.toUpperCase();
+    }
+
     return null;
   }
 
   private normalizeOlid(olid: string): string {
     const extracted = this.extractOlid(olid);
-    if (!extracted) throw new BadRequestException(`Invalid Open Library work id: ${olid}`);
+    if (!extracted) {
+      throw new BadRequestException(`Invalid Open Library work id: ${olid}`);
+    }
     return extracted;
   }
 
   private mapSearchDoc(doc: OlSearchDoc): BookSummaryDto | null {
     const olid = doc.key ? this.extractOlid(doc.key) : null;
-    if (!olid) return null;
+    if (!olid) {
+      return null;
+    }
+
     return {
       id: olid,
       title: doc.title ?? 'Untitled',
@@ -115,10 +175,17 @@ export class OpenLibraryService {
     };
   }
 
-  private mapWork(olid: string, work: OlWorkResponse, authors: string[]): BookSummaryDto {
+  private mapWork(
+    olid: string,
+    work: OlWorkResponse,
+    authors: string[],
+  ): BookSummaryDto {
     const description = this.extractDescription(work.description);
     const coverId = work.covers?.[0];
-    const publishedYear = this.extractYear(work.first_publish_date ?? work.created?.value);
+    const publishedYear = this.extractYear(
+      work.first_publish_date ?? work.created?.value,
+    );
+
     return {
       id: olid,
       title: work.title ?? 'Untitled',
@@ -132,49 +199,91 @@ export class OpenLibraryService {
     };
   }
 
-  private async resolveAuthorNames(authorRefs: Array<{ author?: { key?: string } }>): Promise<string[]> {
+  private async resolveAuthorNames(
+    authorRefs: Array<{ author?: { key?: string } }>,
+  ): Promise<string[]> {
     const names: string[] = [];
+
     for (const ref of authorRefs) {
       const key = ref.author?.key;
-      if (!key) continue;
+      if (!key) {
+        continue;
+      }
+
       const cacheKey = this.cache.buildAuthorKey(key);
       const cached = this.cache.get<string>(cacheKey);
-      if (cached) { names.push(cached); continue; }
-      const author = await this.get<OlAuthorResponse>(`${this.baseUrl}${key}.json`);
+      if (cached) {
+        names.push(cached);
+        continue;
+      }
+
+      const author = await this.throttledGet<OlAuthorResponse>(
+        `${this.baseUrl}${key}.json`,
+      );
+
       const name = author.name ?? key.split('/').pop() ?? 'Unknown';
       this.cache.set(cacheKey, name);
       names.push(name);
     }
+
     return names;
   }
 
-  private extractDescription(description: OlWorkResponse['description']): string {
-    if (!description) return '';
-    if (typeof description === 'string') return description;
+  private extractDescription(
+    description: OlWorkResponse['description'],
+  ): string {
+    if (!description) {
+      return '';
+    }
+
+    if (typeof description === 'string') {
+      return description;
+    }
+
     return description.value ?? '';
   }
 
   private extractYear(value?: string): number {
-    if (!value) return 0;
+    if (!value) {
+      return 0;
+    }
+
     const match = value.match(/\d{4}/);
     return match ? parseInt(match[0], 10) : 0;
   }
 
   buildCoverUrl(coverId?: number): string {
-    if (!coverId) return '';
+    if (!coverId) {
+      return '';
+    }
+
     return `https://covers.openlibrary.org/b/id/${coverId}-M.jpg`;
   }
 
-  private async get<T>(url: string, params?: Record<string, string | number>): Promise<T> {
-    try {
-      const { data } = await axios.get<T>(url, { params, timeout: 15000 });
-      return data;
-    } catch (error: unknown) {
-      if (isAxiosError(error) && error.response?.status === 404) {
-        throw new NotFoundException('Book not found');
+  private async throttledGet<T>(
+    url: string,
+    params?: Record<string, string | number>,
+  ): Promise<T> {
+    return this.queue.schedule(async () => {
+      try {
+        const { data } = await axios.get<T>(url, {
+          params,
+          timeout: 15000,
+        });
+        return data;
+      } catch (error: unknown) {
+        if (isAxiosError(error) && error.response?.status === 404) {
+          throw new NotFoundException('Book not found');
+        }
+
+        this.logger.error(
+          'Open Library request failed',
+          error instanceof Error ? error.stack : String(error),
+        );
+        throw new ServiceUnavailableException(
+          'Open Library is temporarily unavailable',
+        );
       }
-      this.logger.error('Open Library request failed', error instanceof Error ? error.stack : String(error));
-      throw error;
-    }
+    });
   }
 }
