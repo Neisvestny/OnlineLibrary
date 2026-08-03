@@ -30,12 +30,19 @@ docker compose up -d
 # 2. Backend environment
 cp backend/.env.example backend/.env
 
-# 3. Frontend environment
+# 3. Apply database migrations (synchronize is off)
+pnpm --filter backend migration:run
+
+# 4. Frontend environment
 cp frontend/.env.example frontend/.env
 
-# 4. Run frontend + backend
+# 5. Run frontend + backend
 pnpm dev
 ```
+
+TypeORM `synchronize` is **disabled**. Schema changes go through migrations only (`pnpm --filter backend migration:run`).
+
+If you previously used auto-sync and migrations fail on existing tables, reset the volume (`docker compose down -v`) and run migrations on a clean database.
 
 ### URLs
 
@@ -48,11 +55,16 @@ pnpm dev
 
 ### Demo account
 
-After the first backend start a demo user is seeded:
+In `development`, a demo user is seeded when `SEED_DEMO_USER=true` (default in `.env.example`):
 
 - **Username:** `bookworm42`
 - **Password:** `password`
 
+Outside development the seed defaults to off — do not enable it in production.
+
+### Catalog filters note
+
+Home/search filters (`genre`, year range, sort) are applied via the API and Open Library query composition. `likes_desc` and `title_asc` on the catalog are **page-local** (Open Library has no global likes index).
 ## Typical flow (Swagger or UI)
 
 1. `POST /api/auth/register` or login with demo user → copy JWT.

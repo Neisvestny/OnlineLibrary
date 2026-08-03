@@ -20,7 +20,8 @@ docker compose up -d
 cp backend/.env.example backend/.env
 
 pnpm install
-pnpm dev
+pnpm --filter backend migration:run
+pnpm --filter backend dev
 ```
 
 | URL | Description |
@@ -42,6 +43,9 @@ pnpm dev
 | `CACHE_TTL_SECONDS` | OL response cache TTL in seconds (default `1800`) |
 | `CORS_ORIGIN` | Allowed browser origin(s), comma-separated |
 | `ENABLE_SWAGGER` | `true` / `false` (off in production) |
+| `SEED_DEMO_USER` | Seed demo user on boot (default `true` in development, `false` otherwise) |
+
+Schema is managed with TypeORM migrations (`synchronize: false`). Scripts: `migration:run`, `migration:revert`, `migration:generate`.
 
 ## Auth
 
@@ -51,7 +55,7 @@ pnpm dev
 | `POST` | `/auth/login` | — | Login → JWT |
 | `GET` | `/auth/check-username` | — | Username availability |
 
-Demo user (seeded on first start): `bookworm42` / `password`
+Demo user (when `SEED_DEMO_USER=true`): `bookworm42` / `password`
 
 Protected routes require header: `Authorization: Bearer <accessToken>`
 
@@ -78,6 +82,8 @@ Full request/response schemas: **http://localhost:3001/api/docs**
 | `pnpm start` | Run compiled app |
 | `pnpm typecheck` | `tsc --noEmit` |
 | `pnpm test` | E2E tests (requires PostgreSQL) |
+| `pnpm migration:run` | Apply pending migrations |
+| `pnpm migration:revert` | Revert last migration |
 
 ## Module structure
 
