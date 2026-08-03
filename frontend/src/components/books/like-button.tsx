@@ -47,7 +47,7 @@ export function LikeButton({ bookId, isLiked, likesCount, className }: LikeButto
       size="sm"
       onClick={handleClick}
       disabled={isPending}
-      className={cn('gap-1.5', isLiked && 'text-red-500 hover:text-red-600', className)}
+      className={cn('gap-1.5', isLiked && 'text-destructive hover:text-destructive/80', className)}
       aria-label={isLiked ? 'Unlike book' : 'Like book'}
     >
       <Heart className={cn('h-4 w-4', isLiked && 'fill-current')} />

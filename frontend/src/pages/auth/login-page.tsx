@@ -61,7 +61,7 @@ export function LoginPage() {
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-background">
       {/* Decorative Left Panel - Hidden on Mobile */}
-      <div className="hidden md:flex md:w-1/2 bg-gradient-to-br from-slate-700 via-blue-700 to-blue-900 dark:from-slate-800 dark:via-blue-900 dark:to-slate-900 text-white flex-col justify-between p-12 relative overflow-hidden">
+      <div className="hidden md:flex md:w-1/2 bg-gradient-to-br from-slate-700 via-slate-800 to-primary dark:from-slate-800 dark:via-slate-900 dark:to-primary/80 text-white flex-col justify-between p-12 relative overflow-hidden">
         {/* Decorative Pattern */}
         <div className="absolute inset-0 opacity-10">
           <svg className="w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -113,7 +113,7 @@ export function LoginPage() {
           {/* Mobile Header */}
           <div className="mb-8 md:hidden">
             <div className="flex items-center gap-2 mb-2">
-              <BookOpen className="w-8 h-8 text-blue-600 dark:text-blue-400" />
+              <BookOpen className="w-8 h-8 text-primary" />
               <h1 className="text-3xl font-bold">Library</h1>
             </div>
           </div>
@@ -126,8 +126,8 @@ export function LoginPage() {
 
           {/* Error Alert */}
           {apiError && (
-            <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-md">
-              <p className="text-sm font-medium text-red-800 dark:text-red-300">{apiError}</p>
+            <div className="mb-6 p-4 bg-destructive/10 border border-destructive/30 rounded-md">
+              <p className="text-sm font-medium text-destructive">{apiError}</p>
             </div>
           )}
 
@@ -147,7 +147,7 @@ export function LoginPage() {
                 autoComplete="username"
               />
               {errors.username && (
-                <p className="text-xs font-medium text-red-600 dark:text-red-400 mt-1">
+                <p className="text-xs font-medium text-destructive mt-1">
                   {errors.username.message}
                 </p>
               )}
@@ -179,7 +179,7 @@ export function LoginPage() {
                 </button>
               </div>
               {errors.password && (
-                <p className="text-xs font-medium text-red-600 dark:text-red-400 mt-1">
+                <p className="text-xs font-medium text-destructive mt-1">
                   {errors.password.message}
                 </p>
               )}
@@ -209,7 +209,7 @@ export function LoginPage() {
               <button
                 type="button"
                 onClick={() => navigate(paths.register)}
-                className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
+                className="font-semibold text-primary hover:text-primary/80 transition-colors"
               >
                 Create one
               </button>

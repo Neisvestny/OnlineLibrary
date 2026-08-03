@@ -8,7 +8,7 @@ interface ReadingStatusBadgeProps {
 }
 
 const statusColors: Record<ReadingStatus, string> = {
-  want_to_read: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300',
+  want_to_read: 'bg-primary/15 text-primary',
   reading_now: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
   finished: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300',
 };

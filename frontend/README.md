@@ -1,6 +1,6 @@
 # Frontend — Online Library
 
-React + Vite + TypeScript SPA for the online library project.
+React + Vite + TypeScript SPA that talks to the NestJS API in `backend/`.
 
 ## Setup
 
@@ -9,7 +9,7 @@ React + Vite + TypeScript SPA for the online library project.
 pnpm install
 
 # Copy env template
-cp .env.example .env
+cp frontend/.env.example frontend/.env
 ```
 
 ## Scripts
@@ -25,6 +25,8 @@ cp .env.example .env
 
 | Variable | Description |
 |----------|-------------|
-| `VITE_API_URL` | Backend API base URL (default: `http://localhost:3001/api`) |
+| `VITE_API_URL` | Backend API base URL (default: `/api`, proxied by Vite to Nest on port 3001) |
 
-Currently uses in-memory mocks until the Express backend is connected.
+In development, leave `VITE_API_URL=/api` and use the Vite proxy (see `vite.config.ts`). For a direct backend URL without proxy, set e.g. `http://localhost:3001/api`.
+
+See the [root README](../README.md) for PostgreSQL, migrations, and the demo account.

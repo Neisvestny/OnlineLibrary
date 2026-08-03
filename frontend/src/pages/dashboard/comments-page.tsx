@@ -271,7 +271,7 @@ export function CommentsPage() {
   return (
     <div className="min-h-screen bg-background">
       {/* Header Section */}
-      <div className="bg-gradient-to-r from-blue-500/10 via-blue-500/5 to-background border-b border-border">
+      <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-background border-b border-border">
         <div className="container mx-auto max-w-4xl px-4 py-12 sm:py-16">
           <div className="flex items-center gap-3 mb-4">
             <MessageCircle className="w-8 h-8 text-primary" />
