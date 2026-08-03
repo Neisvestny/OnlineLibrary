@@ -16,7 +16,6 @@ import {
   resolvePagination,
 } from '../../common/dto/pagination.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { CommentsService } from '../comments/comments.service';
 import { UsersService } from './users.service';
 import {
   CollectionsQueryDto,
@@ -31,10 +30,7 @@ import {
 @ApiBearerAuth('access-token')
 @Controller('users')
 export class UsersController {
-  constructor(
-    private readonly usersService: UsersService,
-    private readonly commentsService: CommentsService,
-  ) {}
+  constructor(private readonly usersService: UsersService) {}
 
   @Get('me')
   @UseGuards(JwtAuthGuard)
@@ -86,7 +82,18 @@ export class UsersController {
     @Query() query: CollectionsQueryDto,
   ) {
     const { page, pageSize } = resolvePagination(query);
-    return this.usersService.getLikedBooks(user.id, query.q, page, pageSize);
+    return this.usersService.getLikedBooks(
+      user.id,
+      {
+        q: query.q,
+        genre: query.genre,
+        yearFrom: query.yearFrom,
+        yearTo: query.yearTo,
+        sort: query.sort,
+      },
+      page,
+      pageSize,
+    );
   }
 
   @Get('me/reading-list')
@@ -100,7 +107,13 @@ export class UsersController {
     return this.usersService.getReadingList(
       user.id,
       query.status,
-      query.q,
+      {
+        q: query.q,
+        genre: query.genre,
+        yearFrom: query.yearFrom,
+        yearTo: query.yearTo,
+        sort: query.sort,
+      },
       page,
       pageSize,
     );
@@ -117,7 +130,13 @@ export class UsersController {
     return this.usersService.getCollections(
       user.id,
       query.collection,
-      query.q,
+      {
+        q: query.q,
+        genre: query.genre,
+        yearFrom: query.yearFrom,
+        yearTo: query.yearTo,
+        sort: query.sort,
+      },
       page,
       pageSize,
     );
@@ -131,6 +150,6 @@ export class UsersController {
     @Query() query: PaginationQueryDto,
   ) {
     const { page, pageSize } = resolvePagination(query);
-    return this.commentsService.getByUser(user.id, page, pageSize);
+    return this.usersService.getMyComments(user.id, page, pageSize);
   }
 }

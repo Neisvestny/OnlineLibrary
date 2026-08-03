@@ -1,7 +1,6 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AppModule } from '../src/app.module';
-import { HttpExceptionFilter } from '../src/common/filters/http-exception.filter';
 import {
   BookSummaryDto,
   OpenLibraryService,
@@ -27,7 +26,15 @@ export async function createTestApp(): Promise<INestApplication> {
   })
     .overrideProvider(OpenLibraryService)
     .useValue({
-      search: jest.fn().mockResolvedValue({ items: [], total: 0 }),
+      search: jest.fn().mockResolvedValue({
+        items: [],
+        total: 0,
+        facets: {
+          genres: [],
+          minYear: 1800,
+          maxYear: new Date().getFullYear(),
+        },
+      }),
       getWork: jest.fn().mockResolvedValue(mockBookSummary),
       extractOlid: (keyOrOlid: string) => {
         if (!keyOrOlid) {
@@ -35,7 +42,7 @@ export async function createTestApp(): Promise<INestApplication> {
         }
 
         if (keyOrOlid.startsWith('/works/')) {
-          return keyOrOlid.replace('/works/', '');
+          return keyOrOlid.replace('/works/', '').toUpperCase();
         }
 
         if (/^OL\d+W$/i.test(keyOrOlid)) {
@@ -47,7 +54,9 @@ export async function createTestApp(): Promise<INestApplication> {
     })
     .compile();
 
-  const app = moduleFixture.createNestApplication();
+  const app = moduleFixture.createNestApplication({
+    bufferLogs: true,
+  });
   app.setGlobalPrefix('api');
   app.useGlobalPipes(
     new ValidationPipe({
@@ -56,7 +65,6 @@ export async function createTestApp(): Promise<INestApplication> {
       forbidNonWhitelisted: true,
     }),
   );
-  app.useGlobalFilters(new HttpExceptionFilter());
   await app.init();
 
   return app;

@@ -3,14 +3,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { normalizeOlid } from '../../common/books/book-id';
 import {
   PaginatedResult,
   toPaginatedResult,
 } from '../../common/dto/pagination.dto';
+import { CommentsRepository } from '../../database/repositories/comments.repository';
+import { UsersRepository } from '../../database/repositories/users.repository';
 import { Comment } from '../../database/entities/comment.entity';
-import { User } from '../../database/entities/user.entity';
 
 export interface CommentDto {
   id: string;
@@ -26,10 +26,8 @@ export interface CommentDto {
 @Injectable()
 export class CommentsService {
   constructor(
-    @InjectRepository(Comment)
-    private readonly commentsRepository: Repository<Comment>,
-    @InjectRepository(User)
-    private readonly usersRepository: Repository<User>,
+    private readonly commentsRepository: CommentsRepository,
+    private readonly usersRepository: UsersRepository,
   ) {}
 
   async getByBook(
@@ -37,14 +35,12 @@ export class CommentsService {
     page = 1,
     pageSize = 5,
   ): Promise<PaginatedResult<CommentDto>> {
-    const normalized = this.normalizeOlid(olid);
-    const [comments, total] = await this.commentsRepository.findAndCount({
-      where: { olid: normalized },
-      relations: ['user'],
-      order: { createdAt: 'DESC' },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    });
+    const normalized = normalizeOlid(olid);
+    const [comments, total] = await this.commentsRepository.findAndCountByOlid(
+      normalized,
+      (page - 1) * pageSize,
+      pageSize,
+    );
 
     return toPaginatedResult(
       comments.map((comment) => this.toDto(comment)),
@@ -59,13 +55,11 @@ export class CommentsService {
     page = 1,
     pageSize = 10,
   ): Promise<PaginatedResult<CommentDto>> {
-    const [comments, total] = await this.commentsRepository.findAndCount({
-      where: { userId },
-      relations: ['user'],
-      order: { createdAt: 'DESC' },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    });
+    const [comments, total] = await this.commentsRepository.findAndCountByUser(
+      userId,
+      (page - 1) * pageSize,
+      pageSize,
+    );
 
     return toPaginatedResult(
       comments.map((comment) => this.toDto(comment)),
@@ -76,8 +70,8 @@ export class CommentsService {
   }
 
   async create(userId: string, olid: string, content: string): Promise<CommentDto> {
-    const normalized = this.normalizeOlid(olid);
-    const user = await this.usersRepository.findOne({ where: { id: userId } });
+    const normalized = normalizeOlid(olid);
+    const user = await this.usersRepository.findById(userId);
 
     if (!user) {
       throw new NotFoundException('User not found');
@@ -99,10 +93,7 @@ export class CommentsService {
     commentId: string,
     content: string,
   ): Promise<CommentDto> {
-    const comment = await this.commentsRepository.findOne({
-      where: { id: commentId },
-      relations: ['user'],
-    });
+    const comment = await this.commentsRepository.findByIdWithUser(commentId);
 
     if (!comment) {
       throw new NotFoundException('Comment not found');
@@ -118,9 +109,7 @@ export class CommentsService {
   }
 
   async delete(userId: string, commentId: string): Promise<void> {
-    const comment = await this.commentsRepository.findOne({
-      where: { id: commentId },
-    });
+    const comment = await this.commentsRepository.findById(commentId);
 
     if (!comment) {
       throw new NotFoundException('Comment not found');
@@ -144,13 +133,5 @@ export class CommentsService {
       createdAt: comment.createdAt.toISOString(),
       updatedAt: comment.updatedAt?.toISOString() ?? null,
     };
-  }
-
-  private normalizeOlid(olid: string): string {
-    const match = olid.match(/OL\d+W/i);
-    if (!match) {
-      throw new NotFoundException(`Invalid book id: ${olid}`);
-    }
-    return match[0].toUpperCase();
   }
 }

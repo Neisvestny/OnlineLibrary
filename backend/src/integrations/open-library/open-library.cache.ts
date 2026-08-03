@@ -1,16 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LRUCache } from 'lru-cache';
+import { CACHE_MAX_ENTRIES } from '../../common/constants';
 
 @Injectable()
 export class OpenLibraryCache {
   private readonly cache: LRUCache<string, object | string>;
 
   constructor(configService: ConfigService) {
-    const ttlSeconds = configService.get<number>('cacheTtlSeconds') ?? 1800;
+    const ttlSeconds = configService.getOrThrow<number>('cacheTtlSeconds');
 
     this.cache = new LRUCache<string, object | string>({
-      max: 500,
+      max: CACHE_MAX_ENTRIES,
       ttl: ttlSeconds * 1000,
     });
   }

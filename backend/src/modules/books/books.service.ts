@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import {
-  PaginatedResult,
-  toPaginatedResult,
-} from '../../common/dto/pagination.dto';
+  BookListFilterInput,
+  PaginatedBooksResult,
+  sortBooks,
+  toPaginatedBooksResult,
+} from '../../common/books/book-list-pipeline';
 import { ReadingStatus } from '../../database/entities/reading-list-item.entity';
 import {
   BookDetailDto,
@@ -23,17 +25,28 @@ export class BooksService {
   ) {}
 
   async search(
-    q: string,
+    filters: BookListFilterInput,
     page = 1,
     pageSize = 20,
-  ): Promise<PaginatedResult<BookSummaryDto>> {
-    const { items, total } = await this.openLibraryService.search(
-      q,
+  ): Promise<PaginatedBooksResult<BookSummaryDto & { likesCount: number }>> {
+    const { items, total, facets } = await this.openLibraryService.search({
+      ...filters,
       page,
-      pageSize,
+      limit: pageSize,
+    });
+
+    let withLikes = await Promise.all(
+      items.map(async (book) => ({
+        ...book,
+        likesCount: await this.likesService.getCount(book.id),
+      })),
     );
 
-    return toPaginatedResult(items, total, page, pageSize);
+    if (filters.sort === 'likes_desc') {
+      withLikes = sortBooks(withLikes, 'likes_desc');
+    }
+
+    return toPaginatedBooksResult(withLikes, total, page, pageSize, facets);
   }
 
   async getByOlid(

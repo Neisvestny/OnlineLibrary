@@ -40,7 +40,17 @@ export class BooksController {
   @ApiOperation({ summary: 'Search books via Open Library' })
   search(@Query() query: BooksSearchQueryDto) {
     const { page, pageSize } = resolvePagination(query);
-    return this.booksService.search(query.q ?? '', page, pageSize);
+    return this.booksService.search(
+      {
+        q: query.q,
+        genre: query.genre,
+        yearFrom: query.yearFrom,
+        yearTo: query.yearTo,
+        sort: query.sort,
+      },
+      page,
+      pageSize,
+    );
   }
 
   @Get(':olid/comments')

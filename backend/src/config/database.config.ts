@@ -11,6 +11,7 @@ export const createDatabaseConfig = (
   configService: ConfigService,
 ): TypeOrmModuleOptions => {
   const databaseUrl = configService.get<string>('databaseUrl');
+  const nodeEnv = configService.get<string>('nodeEnv');
 
   if (!databaseUrl) {
     throw new Error('DATABASE_URL is not configured');
@@ -20,7 +21,10 @@ export const createDatabaseConfig = (
     type: 'postgres',
     url: databaseUrl,
     entities,
-    synchronize: true,
+    // Schema changes go through migrations only (except e2e test bootstrap).
+    synchronize: nodeEnv === 'test',
+    migrations: [__dirname + '/../database/migrations/*.{ts,js}'],
+    migrationsRun: false,
     autoLoadEntities: true,
   };
 };

@@ -3,13 +3,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import {
-  PaginatedResult,
-  toPaginatedResult,
-} from '../../common/dto/pagination.dto';
-import { Like } from '../../database/entities/like.entity';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import { normalizeOlid } from '../../common/books/book-id';
+import { LikesRepository } from '../../database/repositories/likes.repository';
 import {
   BookSummaryDto,
   OpenLibraryService,
@@ -18,16 +14,18 @@ import {
 @Injectable()
 export class LikesService {
   constructor(
-    @InjectRepository(Like)
-    private readonly likesRepository: Repository<Like>,
+    private readonly likesRepository: LikesRepository,
     private readonly openLibraryService: OpenLibraryService,
+    @InjectPinoLogger(LikesService.name)
+    private readonly logger: PinoLogger,
   ) {}
 
   async likeBook(userId: string, olid: string): Promise<void> {
-    const normalized = this.normalizeOlid(olid);
-    const existing = await this.likesRepository.findOne({
-      where: { userId, olid: normalized },
-    });
+    const normalized = normalizeOlid(olid);
+    const existing = await this.likesRepository.findByUserAndOlid(
+      userId,
+      normalized,
+    );
 
     if (existing) {
       throw new ConflictException('Book already liked');
@@ -39,10 +37,11 @@ export class LikesService {
   }
 
   async unlikeBook(userId: string, olid: string): Promise<void> {
-    const normalized = this.normalizeOlid(olid);
-    const existing = await this.likesRepository.findOne({
-      where: { userId, olid: normalized },
-    });
+    const normalized = normalizeOlid(olid);
+    const existing = await this.likesRepository.findByUserAndOlid(
+      userId,
+      normalized,
+    );
 
     if (!existing) {
       throw new NotFoundException('Like not found');
@@ -52,85 +51,50 @@ export class LikesService {
   }
 
   async getCount(olid: string): Promise<number> {
-    const normalized = this.normalizeOlid(olid);
-    return this.likesRepository.count({ where: { olid: normalized } });
+    const normalized = normalizeOlid(olid);
+    return this.likesRepository.countByOlid(normalized);
   }
 
   async isLiked(userId: string, olid: string): Promise<boolean> {
-    const normalized = this.normalizeOlid(olid);
-    const count = await this.likesRepository.count({
-      where: { userId, olid: normalized },
-    });
+    const normalized = normalizeOlid(olid);
+    const count = await this.likesRepository.countByUserAndOlid(
+      userId,
+      normalized,
+    );
     return count > 0;
   }
 
   async getUserOlids(userId: string): Promise<string[]> {
-    const likes = await this.likesRepository.find({
-      where: { userId },
-      order: { createdAt: 'DESC' },
-    });
+    const likes = await this.likesRepository.findOlidsByUser(userId);
     return likes.map((like) => like.olid);
   }
 
-  async getUserLikedBooks(
+  async enrichUserLikedBooks(
     userId: string,
-    q?: string,
-    page = 1,
-    pageSize = 20,
-  ): Promise<PaginatedResult<BookSummaryDto>> {
+  ): Promise<Array<BookSummaryDto & { likesCount: number }>> {
     const olids = await this.getUserOlids(userId);
-    const books = await this.enrichBooks(olids, q);
-    const start = (page - 1) * pageSize;
-    const data = books.slice(start, start + pageSize);
-    return toPaginatedResult(data, books.length, page, pageSize);
-  }
-
-  async enrichOlids(
-    olids: string[],
-    q?: string,
-  ): Promise<BookSummaryDto[]> {
-    return this.enrichBooks(olids, q);
+    return this.enrichBooks(olids);
   }
 
   private async enrichBooks(
     olids: string[],
-    q?: string,
-  ): Promise<BookSummaryDto[]> {
-    const books: BookSummaryDto[] = [];
+  ): Promise<Array<BookSummaryDto & { likesCount: number }>> {
+    const books: Array<BookSummaryDto & { likesCount: number }> = [];
 
     for (const olid of olids) {
-      const book = await this.openLibraryService.getWork(olid);
-      if (!book) {
-        continue;
+      try {
+        const book = await this.openLibraryService.getWork(olid);
+        const likesCount = await this.getCount(book.id);
+        books.push({ ...book, likesCount });
+      } catch (error: unknown) {
+        if (error instanceof NotFoundException) {
+          this.logger.warn(`Skipping missing Open Library work: ${olid}`);
+          continue;
+        }
+        throw error;
       }
-
-      if (q && !this.matchesQuery(book, q)) {
-        continue;
-      }
-
-      books.push(book);
     }
 
     return books;
-  }
-
-  private matchesQuery(book: BookSummaryDto, q: string): boolean {
-    const needle = q.trim().toLowerCase();
-    if (!needle) {
-      return true;
-    }
-
-    return (
-      book.title.toLowerCase().includes(needle) ||
-      book.authors.some((author) => author.toLowerCase().includes(needle))
-    );
-  }
-
-  private normalizeOlid(olid: string): string {
-    const normalized = this.openLibraryService.extractOlid(olid);
-    if (!normalized) {
-      throw new NotFoundException(`Invalid book id: ${olid}`);
-    }
-    return normalized;
   }
 }

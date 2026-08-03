@@ -4,10 +4,11 @@ import {
   ExceptionFilter,
   HttpException,
   HttpStatus,
-  Logger,
+  Injectable,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { getReasonPhrase } from 'http-status-codes';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 
 export interface ApiErrorResponse {
   statusCode: number;
@@ -17,9 +18,13 @@ export interface ApiErrorResponse {
   path: string;
 }
 
+@Injectable()
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
-  private readonly logger = new Logger(HttpExceptionFilter.name);
+  constructor(
+    @InjectPinoLogger(HttpExceptionFilter.name)
+    private readonly logger: PinoLogger,
+  ) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
@@ -45,7 +50,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       }
     } else if (exception instanceof Error) {
       message = exception.message;
-      this.logger.error(exception.message, exception.stack);
+      this.logger.error({ err: exception }, exception.message);
     }
 
     const payload: ApiErrorResponse = {

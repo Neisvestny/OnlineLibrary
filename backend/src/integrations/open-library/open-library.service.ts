@@ -1,12 +1,23 @@
 import {
-  BadRequestException,
+  HttpStatus,
   Injectable,
-  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { isAxiosError } from 'axios';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import { extractOlid, normalizeOlid } from '../../common/books/book-id';
+import {
+  BookListFilterInput,
+  buildFacets,
+} from '../../common/books/book-list-pipeline';
+import { BookSortOption } from '../../common/books/book-sort';
+import {
+  OPEN_LIBRARY_MIN_INTERVAL_MS,
+  OPEN_LIBRARY_TIMEOUT_MS,
+} from '../../common/constants';
+import { BookSummaryDto } from './open-library.dto';
 import { OpenLibraryCache } from './open-library.cache';
 import {
   OlAuthorResponse,
@@ -15,26 +26,20 @@ import {
   OlWorkResponse,
 } from './open-library.types';
 
-export interface BookSummaryDto {
-  id: string;
-  title: string;
-  authors: string[];
-  description: string;
-  coverUrl: string;
-  publishedYear: number;
-  isbn: string;
-  pages: number;
-  genre: string;
-}
+export { BookSummaryDto, BookDetailDto } from './open-library.dto';
 
-export interface BookDetailDto extends BookSummaryDto {
-  likesCount: number;
-  isLikedByUser: boolean;
-  readingStatus: string | null;
-}
-
-const OPEN_LIBRARY_MIN_INTERVAL_MS = 1000;
 const DEFAULT_CATALOG_QUERY = 'subject:fiction';
+
+export interface OpenLibrarySearchParams extends BookListFilterInput {
+  page?: number;
+  limit?: number;
+}
+
+export interface OpenLibrarySearchResult {
+  items: BookSummaryDto[];
+  total: number;
+  facets: ReturnType<typeof buildFacets>;
+}
 
 class ThrottledQueue {
   private chain: Promise<unknown> = Promise.resolve();
@@ -59,55 +64,121 @@ function delay(ms: number): Promise<void> {
   });
 }
 
+function escapeOlQueryTerm(value: string): string {
+  return value.replace(/"/g, '\\"');
+}
+
+function composeSearchQuery(params: OpenLibrarySearchParams): string {
+  const parts: string[] = [];
+  const trimmed = params.q?.trim() ?? '';
+
+  if (trimmed) {
+    parts.push(trimmed);
+  } else if (!params.genre) {
+    parts.push(DEFAULT_CATALOG_QUERY);
+  }
+
+  if (params.genre && params.genre !== 'all') {
+    parts.push(`subject:"${escapeOlQueryTerm(params.genre)}"`);
+  }
+
+  const yearFrom =
+    params.yearFrom && params.yearFrom > 0 ? params.yearFrom : null;
+  const yearTo = params.yearTo && params.yearTo > 0 ? params.yearTo : null;
+
+  if (yearFrom !== null && yearTo !== null) {
+    parts.push(`first_publish_year:[${yearFrom} TO ${yearTo}]`);
+  } else if (yearFrom !== null) {
+    parts.push(`first_publish_year:[${yearFrom} TO *]`);
+  } else if (yearTo !== null) {
+    parts.push(`first_publish_year:[* TO ${yearTo}]`);
+  }
+
+  return parts.join(' ');
+}
+
+function mapOpenLibrarySort(sort?: BookSortOption): string | undefined {
+  switch (sort) {
+    case 'year_asc':
+      return 'old';
+    case 'year_desc':
+      return 'new';
+    default:
+      return undefined;
+  }
+}
+
 @Injectable()
 export class OpenLibraryService {
-  private readonly logger = new Logger(OpenLibraryService.name);
   private readonly baseUrl: string;
   private readonly queue = new ThrottledQueue();
 
   constructor(
     private readonly configService: ConfigService,
     private readonly cache: OpenLibraryCache,
+    @InjectPinoLogger(OpenLibraryService.name)
+    private readonly logger: PinoLogger,
   ) {
     this.baseUrl = this.configService.get<string>('openLibrary.baseUrl')!;
   }
 
   async search(
-    q: string,
-    page = 1,
-    limit = 20,
-  ): Promise<{ items: BookSummaryDto[]; total: number }> {
-    const trimmed = q.trim();
-    const effectiveQuery = trimmed || DEFAULT_CATALOG_QUERY;
+    params: OpenLibrarySearchParams,
+  ): Promise<OpenLibrarySearchResult> {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? 20;
+    const effectiveQuery = composeSearchQuery(params);
+    const olSort = mapOpenLibrarySort(params.sort);
 
-    const cacheKey = trimmed
-      ? this.cache.buildSearchKey(trimmed, page, limit)
-      : this.cache.buildSearchKey(`__catalog__:${DEFAULT_CATALOG_QUERY}`, page, limit);
-    const cached = this.cache.get<{ items: BookSummaryDto[]; total: number }>(
-      cacheKey,
+    const cacheKey = this.cache.buildSearchKey(
+      `${effectiveQuery}|sort:${params.sort ?? 'year_desc'}`,
+      page,
+      limit,
     );
+    const cached = this.cache.get<OpenLibrarySearchResult>(cacheKey);
     if (cached) {
       return cached;
     }
 
     try {
+      const requestParams: Record<string, string | number> = {
+        q: effectiveQuery,
+        page,
+        limit,
+      };
+      if (olSort) {
+        requestParams.sort = olSort;
+      }
+
       const response = await this.throttledGet<OlSearchResponse>(
         `${this.baseUrl}/search.json`,
-        { q: effectiveQuery, page, limit },
+        requestParams,
       );
 
-      const items = response.docs
+      let items = response.docs
         .map((doc) => this.mapSearchDoc(doc))
         .filter((book): book is BookSummaryDto => book !== null);
 
-      const result = { items, total: response.numFound };
+      if (params.sort === 'title_asc') {
+        items = [...items].sort((a, b) => a.title.localeCompare(b.title));
+      }
+
+      const facets = buildFacets(items);
+      const result: OpenLibrarySearchResult = {
+        items,
+        total: response.numFound,
+        facets,
+      };
       this.cache.set(cacheKey, result);
       return result;
     } catch (error: unknown) {
-      this.logger.error(
-        'Open Library search request failed',
-        error instanceof Error ? error.stack : String(error),
-      );
+      if (
+        error instanceof NotFoundException ||
+        error instanceof ServiceUnavailableException
+      ) {
+        throw error;
+      }
+      this.logger.error({ err: error }, 'Open Library search request failed');
       throw new ServiceUnavailableException(
         'Book search is temporarily unavailable',
       );
@@ -115,7 +186,7 @@ export class OpenLibraryService {
   }
 
   async getWork(olid: string): Promise<BookSummaryDto> {
-    const normalized = this.normalizeOlid(olid);
+    const normalized = normalizeOlid(olid);
     const cacheKey = this.cache.buildWorkKey(normalized);
     const cached = this.cache.get<BookSummaryDto>(cacheKey);
     if (cached) {
@@ -133,31 +204,11 @@ export class OpenLibraryService {
   }
 
   extractOlid(keyOrOlid: string): string | null {
-    if (!keyOrOlid) {
-      return null;
-    }
-
-    if (keyOrOlid.startsWith('/works/')) {
-      return keyOrOlid.replace('/works/', '');
-    }
-
-    if (/^OL\d+W$/i.test(keyOrOlid)) {
-      return keyOrOlid.toUpperCase();
-    }
-
-    return null;
-  }
-
-  private normalizeOlid(olid: string): string {
-    const extracted = this.extractOlid(olid);
-    if (!extracted) {
-      throw new BadRequestException(`Invalid Open Library work id: ${olid}`);
-    }
-    return extracted;
+    return extractOlid(keyOrOlid);
   }
 
   private mapSearchDoc(doc: OlSearchDoc): BookSummaryDto | null {
-    const olid = doc.key ? this.extractOlid(doc.key) : null;
+    const olid = doc.key ? extractOlid(doc.key) : null;
     if (!olid) {
       return null;
     }
@@ -268,18 +319,18 @@ export class OpenLibraryService {
       try {
         const { data } = await axios.get<T>(url, {
           params,
-          timeout: 15000,
+          timeout: OPEN_LIBRARY_TIMEOUT_MS,
         });
         return data;
       } catch (error: unknown) {
-        if (isAxiosError(error) && error.response?.status === 404) {
+        if (
+          isAxiosError(error) &&
+          error.response?.status === HttpStatus.NOT_FOUND
+        ) {
           throw new NotFoundException('Book not found');
         }
 
-        this.logger.error(
-          'Open Library request failed',
-          error instanceof Error ? error.stack : String(error),
-        );
+        this.logger.error({ err: error }, 'Open Library request failed');
         throw new ServiceUnavailableException(
           'Open Library is temporarily unavailable',
         );

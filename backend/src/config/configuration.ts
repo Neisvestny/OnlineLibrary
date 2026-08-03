@@ -28,6 +28,10 @@ export const configuration = () => {
     swaggerEnabled:
       nodeEnv !== 'production' &&
       env.get('ENABLE_SWAGGER').default('true').asBoolStrict(),
+    seedDemoUser: env
+      .get('SEED_DEMO_USER')
+      .default(nodeEnv === 'development' ? 'true' : 'false')
+      .asBoolStrict(),
   };
 };
 

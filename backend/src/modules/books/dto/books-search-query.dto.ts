@@ -1,8 +1,3 @@
-import { IsOptional, IsString } from 'class-validator';
-import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
+import { BookListQueryDto } from '../../../common/books/book-list-query.dto';
 
-export class BooksSearchQueryDto extends PaginationQueryDto {
-  @IsOptional()
-  @IsString()
-  q?: string;
-}
+export class BooksSearchQueryDto extends BookListQueryDto {}

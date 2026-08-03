@@ -1,14 +1,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsEnum, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
-import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
+import {
+  IsEmail,
+  IsEnum,
+  IsIn,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+import { BookListQueryDto } from '../../../common/books/book-list-query.dto';
 import { ReadingStatus } from '../../../database/entities/reading-list-item.entity';
 
-export class CollectionsQueryDto extends PaginationQueryDto {
-  @ApiPropertyOptional({ description: 'Search query within collection' })
-  @IsOptional()
-  @IsString()
-  q?: string;
-}
+export class CollectionsQueryDto extends BookListQueryDto {}
 
 export class ReadingListQueryDto extends CollectionsQueryDto {
   @ApiPropertyOptional({ enum: ReadingStatus })
@@ -17,10 +20,12 @@ export class ReadingListQueryDto extends CollectionsQueryDto {
   status?: ReadingStatus;
 }
 
+const COLLECTION_SCOPES = ['liked', 'reading_list', 'both'] as const;
+
 export class CollectionsScopeQueryDto extends CollectionsQueryDto {
-  @ApiProperty({ enum: ['liked', 'reading_list', 'both'] })
-  @IsString()
-  collection!: 'liked' | 'reading_list' | 'both';
+  @ApiProperty({ enum: COLLECTION_SCOPES })
+  @IsIn([...COLLECTION_SCOPES])
+  collection!: (typeof COLLECTION_SCOPES)[number];
 }
 
 export class UpdateUsernameDto {
