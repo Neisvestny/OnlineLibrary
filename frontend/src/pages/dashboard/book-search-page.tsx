@@ -11,7 +11,7 @@ import { useUrlState, useUrlPatch } from '@/hooks/use-url-state';
 import { useBookListUrlFilters, BOOK_FILTER_URL_DEFAULTS } from '@/hooks/use-book-list-url';
 import { useDebounce } from '@/hooks/use-debounce';
 import { useUIStore } from '@/store/ui-store';
-import { sortBooks } from '@/lib/book-filters';
+import { facetsToToolbarOptions } from '@/lib/book-filters';
 import type { BookSortOption, UserCollectionSearchParams } from '@/types';
 
 type CollectionFilter = UserCollectionSearchParams['collection'];
@@ -62,7 +62,8 @@ export function BookSearchPage() {
     ...listFilters,
   });
 
-  const books = sortBooks(data?.data ?? [], listFilters.sort ?? 'year_desc');
+  const books = data?.data ?? [];
+  const facetOptions = facetsToToolbarOptions(data?.facets);
   const totalPages = data?.totalPages || 1;
 
   const handleCollectionChange = (newCollection: CollectionFilter) => {
@@ -128,6 +129,9 @@ export function BookSearchPage() {
         sort={sort}
         viewMode={bookViewMode}
         hasActiveFilters={hasActiveFilters}
+        genres={facetOptions.genres}
+        minYear={facetOptions.minYear}
+        maxYear={facetOptions.maxYear}
         onGenreChange={(g) => patchFilters({ genre: g })}
         onYearFromChange={(y) => patchFilters({ yearFrom: y })}
         onYearToChange={(y) => patchFilters({ yearTo: y })}

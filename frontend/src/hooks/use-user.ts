@@ -9,6 +9,14 @@ import {
   getUserCollections,
   getUserComments,
 } from '@/api';
+import {
+  COMMENTS_QUERY_KEY,
+  LIKED_BOOKS_KEY,
+  PROFILE_QUERY_KEY,
+  READING_LIST_KEY,
+  USER_COLLECTIONS_KEY,
+  USER_COMMENTS_KEY,
+} from '@/lib/query-keys';
 import { useAuthStore } from '@/store/auth-store';
 import type {
   LikedBooksParams,
@@ -19,13 +27,6 @@ import type {
   User,
   UserCollectionSearchParams,
 } from '@/types/index';
-
-const PROFILE_QUERY_KEY = 'profile';
-const LIKED_BOOKS_KEY = 'liked-books';
-const READING_LIST_KEY = 'reading-list';
-const USER_COLLECTIONS_KEY = 'user-collections';
-const USER_COMMENTS_KEY = 'user-comments';
-const COMMENTS_QUERY_KEY = 'comments';
 
 function syncAuthUser(user: User): void {
   const { token, user: current } = useAuthStore.getState();

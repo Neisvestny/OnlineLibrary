@@ -7,11 +7,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ALL_GENRES_VALUE, getCatalogFilterOptions, SORT_OPTIONS } from '@/lib/book-filters';
+import { ALL_GENRES_VALUE, SORT_OPTIONS } from '@/lib/book-filters';
 import type { BookSortOption } from '@/types';
 import type { BookViewMode } from '@/store/ui-store';
-
-const catalogOptions = getCatalogFilterOptions();
 
 interface BookListToolbarProps {
   genre: string;
@@ -20,6 +18,9 @@ interface BookListToolbarProps {
   sort: BookSortOption;
   viewMode: BookViewMode;
   hasActiveFilters: boolean;
+  genres?: string[];
+  minYear?: number;
+  maxYear?: number;
   onGenreChange: (genre: string) => void;
   onYearFromChange: (year: number) => void;
   onYearToChange: (year: number) => void;
@@ -35,6 +36,9 @@ export function BookListToolbar({
   sort,
   viewMode,
   hasActiveFilters,
+  genres = [],
+  minYear = 1800,
+  maxYear = new Date().getFullYear(),
   onGenreChange,
   onYearFromChange,
   onYearToChange,
@@ -43,7 +47,7 @@ export function BookListToolbar({
   onClearFilters,
 }: BookListToolbarProps) {
   const yearOptions: number[] = [];
-  for (let y = catalogOptions.maxYear; y >= catalogOptions.minYear; y -= 1) {
+  for (let y = maxYear; y >= minYear; y -= 1) {
     yearOptions.push(y);
   }
 
@@ -58,7 +62,7 @@ export function BookListToolbar({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL_GENRES_VALUE}>All genres</SelectItem>
-              {catalogOptions.genres.map((g) => (
+              {genres.map((g) => (
                 <SelectItem key={g} value={g}>
                   {g}
                 </SelectItem>

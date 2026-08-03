@@ -1,4 +1,4 @@
-import type { Book, Comment, PaginatedResponse, User } from '@/types';
+import type { Book, Comment, PaginatedResponse, ReadingStatus, User } from '@/types';
 
 export interface ApiUser {
   id: string;
@@ -8,10 +8,41 @@ export interface ApiUser {
   avatarUrl?: string | null;
 }
 
-export interface ApiBook extends Partial<Book> {
+export interface ApiBook {
   id: string;
   title: string;
   authors: string[];
+  description?: string;
+  coverUrl?: string;
+  likesCount?: number;
+  isLikedByUser?: boolean;
+  readingStatus?: ReadingStatus | null;
+  publishedYear?: number;
+  isbn?: string;
+  pages?: number;
+  genre?: string;
+  readUrl?: string;
+}
+
+export interface ApiComment {
+  id: string;
+  bookId: string;
+  userId: string;
+  username: string;
+  avatarUrl?: string | null;
+  content: string;
+  createdAt: string;
+  updatedAt: string | null;
+}
+
+export interface ApiCatalogFacets {
+  genres: string[];
+  minYear: number;
+  maxYear: number;
+}
+
+export interface ApiPaginatedBooks extends PaginatedResponse<ApiBook> {
+  facets?: ApiCatalogFacets;
 }
 
 export function mapUser(raw: ApiUser): User {
@@ -43,24 +74,34 @@ export function mapBook(raw: ApiBook): Book {
   };
 }
 
-export function mapPaginatedBooks<T extends ApiBook>(
-  response: PaginatedResponse<T>,
+export function mapPaginatedBooks(
+  response: ApiPaginatedBooks,
 ): PaginatedResponse<Book> {
   return {
-    ...response,
     data: response.data.map(mapBook),
+    total: response.total,
+    page: response.page,
+    pageSize: response.pageSize,
+    totalPages: response.totalPages,
+    facets: response.facets,
   };
 }
 
-export function mapComment(raw: Comment): Comment {
+export function mapComment(raw: ApiComment): Comment {
   return {
-    ...raw,
+    id: raw.id,
+    bookId: raw.bookId,
+    userId: raw.userId,
+    username: raw.username,
     avatarUrl: raw.avatarUrl ?? null,
+    content: raw.content,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
   };
 }
 
 export function mapPaginatedComments(
-  response: PaginatedResponse<Comment>,
+  response: PaginatedResponse<ApiComment>,
 ): PaginatedResponse<Comment> {
   return {
     ...response,

@@ -1,6 +1,10 @@
 import { apiClient } from '@/lib/axios';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { mapComment, mapPaginatedComments } from '@/lib/api-mappers';
+import {
+  mapComment,
+  mapPaginatedComments,
+  type ApiComment,
+} from '@/lib/api-mappers';
 import type {
   Comment,
   CommentsParams,
@@ -9,11 +13,13 @@ import type {
   UpdateCommentRequest,
 } from '@/types';
 
-export async function getComments(params: CommentsParams): Promise<PaginatedResponse<Comment>> {
+export async function getComments(
+  params: CommentsParams,
+): Promise<PaginatedResponse<Comment>> {
   const { bookId, page = 1, pageSize = 5 } = params;
 
   try {
-    const { data } = await apiClient.get<PaginatedResponse<Comment>>(
+    const { data } = await apiClient.get<PaginatedResponse<ApiComment>>(
       `/books/${encodeURIComponent(bookId)}/comments`,
       { params: { page, pageSize } },
     );
@@ -23,7 +29,9 @@ export async function getComments(params: CommentsParams): Promise<PaginatedResp
   }
 }
 
-export async function createComment(request: CreateCommentRequest): Promise<Comment> {
+export async function createComment(
+  request: CreateCommentRequest,
+): Promise<Comment> {
   const { bookId, content } = request;
 
   if (!content || content.trim().length === 0) {
@@ -35,7 +43,7 @@ export async function createComment(request: CreateCommentRequest): Promise<Comm
   }
 
   try {
-    const { data } = await apiClient.post<Comment>(
+    const { data } = await apiClient.post<ApiComment>(
       `/books/${encodeURIComponent(bookId)}/comments`,
       { content: content.trim() },
     );
@@ -45,7 +53,9 @@ export async function createComment(request: CreateCommentRequest): Promise<Comm
   }
 }
 
-export async function updateComment(request: UpdateCommentRequest): Promise<Comment> {
+export async function updateComment(
+  request: UpdateCommentRequest,
+): Promise<Comment> {
   const { commentId, content } = request;
 
   if (!content || content.trim().length === 0) {
@@ -57,9 +67,12 @@ export async function updateComment(request: UpdateCommentRequest): Promise<Comm
   }
 
   try {
-    const { data } = await apiClient.patch<Comment>(`/comments/${commentId}`, {
-      content: content.trim(),
-    });
+    const { data } = await apiClient.patch<ApiComment>(
+      `/comments/${commentId}`,
+      {
+        content: content.trim(),
+      },
+    );
     return mapComment(data);
   } catch (error) {
     throw new Error(getApiErrorMessage(error));

@@ -1,16 +1,16 @@
 import { apiClient } from '@/lib/axios';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { applyBookListPipeline } from '@/lib/book-filters';
 import {
   mapPaginatedBooks,
   mapPaginatedComments,
   mapUser,
-  type ApiBook,
+  type ApiComment,
+  type ApiPaginatedBooks,
   type ApiUser,
 } from '@/lib/api-mappers';
-import { useAuthStore } from '@/store/auth-store';
 import type {
   Book,
+  BookListFilters,
   Comment,
   LikedBooksParams,
   PaginatedResponse,
@@ -21,6 +21,20 @@ import type {
   User,
   UserCollectionSearchParams,
 } from '@/types';
+
+function bookListParams(filters: BookListFilters & { q?: string; page?: number; pageSize?: number }) {
+  const { page = 1, pageSize = 10, q = '', genre, yearFrom, yearTo, sort } = filters;
+
+  return {
+    page,
+    pageSize,
+    q: q.trim() || undefined,
+    genre: genre && genre !== 'all' ? genre : undefined,
+    yearFrom: yearFrom && yearFrom > 0 ? yearFrom : undefined,
+    yearTo: yearTo && yearTo > 0 ? yearTo : undefined,
+    sort,
+  };
+}
 
 export async function getProfile(): Promise<User> {
   try {
@@ -61,9 +75,7 @@ export async function updateAvatar(request: UpdateAvatarRequest): Promise<User> 
     const { data } = await apiClient.patch<ApiUser>('/users/me/avatar', {
       avatarUrl: request.avatarUrl,
     });
-    const updated = mapUser(data);
-    useAuthStore.getState().updateUser(updated);
-    return updated;
+    return mapUser(data);
   } catch (error) {
     throw new Error(getApiErrorMessage(error));
   }
@@ -85,7 +97,7 @@ export async function updatePassword(request: UpdatePasswordRequest): Promise<vo
   }
 
   try {
-    await apiClient.patch('/users/me/password', {
+    await apiClient.patch<{ success: boolean }>('/users/me/password', {
       currentPassword,
       newPassword,
     });
@@ -94,19 +106,14 @@ export async function updatePassword(request: UpdatePasswordRequest): Promise<vo
   }
 }
 
-export async function getLikedBooks(params: LikedBooksParams): Promise<PaginatedResponse<Book>> {
-  const { page = 1, pageSize = 10, q = '' } = params;
-
+export async function getLikedBooks(
+  params: LikedBooksParams,
+): Promise<PaginatedResponse<Book>> {
   try {
-    const { data } = await apiClient.get<PaginatedResponse<ApiBook>>('/users/me/likes', {
-      params: { page, pageSize, q: q.trim() || undefined },
+    const { data } = await apiClient.get<ApiPaginatedBooks>('/users/me/likes', {
+      params: bookListParams(params),
     });
-
-    const mapped = mapPaginatedBooks(data);
-    return {
-      ...mapped,
-      data: applyBookListPipeline(mapped.data, params),
-    };
+    return mapPaginatedBooks(data);
   } catch (error) {
     throw new Error(getApiErrorMessage(error));
   }
@@ -115,26 +122,19 @@ export async function getLikedBooks(params: LikedBooksParams): Promise<Paginated
 export async function getReadingList(
   params: ReadingListParams,
 ): Promise<PaginatedResponse<Book>> {
-  const { page = 1, pageSize = 10, status, q = '' } = params;
+  const { status, ...filters } = params;
 
   try {
-    const { data } = await apiClient.get<PaginatedResponse<ApiBook>>(
+    const { data } = await apiClient.get<ApiPaginatedBooks>(
       '/users/me/reading-list',
       {
         params: {
-          page,
-          pageSize,
+          ...bookListParams(filters),
           status,
-          q: q.trim() || undefined,
         },
       },
     );
-
-    const mapped = mapPaginatedBooks(data);
-    return {
-      ...mapped,
-      data: applyBookListPipeline(mapped.data, params),
-    };
+    return mapPaginatedBooks(data);
   } catch (error) {
     throw new Error(getApiErrorMessage(error));
   }
@@ -143,26 +143,19 @@ export async function getReadingList(
 export async function getUserCollections(
   params: UserCollectionSearchParams,
 ): Promise<PaginatedResponse<Book>> {
-  const { collection, page = 1, pageSize = 10, q = '' } = params;
+  const { collection, ...filters } = params;
 
   try {
-    const { data } = await apiClient.get<PaginatedResponse<ApiBook>>(
+    const { data } = await apiClient.get<ApiPaginatedBooks>(
       '/users/me/collections',
       {
         params: {
+          ...bookListParams(filters),
           collection,
-          page,
-          pageSize,
-          q: q.trim() || undefined,
         },
       },
     );
-
-    const mapped = mapPaginatedBooks(data);
-    return {
-      ...mapped,
-      data: applyBookListPipeline(mapped.data, params),
-    };
+    return mapPaginatedBooks(data);
   } catch (error) {
     throw new Error(getApiErrorMessage(error));
   }
@@ -175,7 +168,7 @@ export async function getUserComments(params: {
   const { page = 1, pageSize = 10 } = params;
 
   try {
-    const { data } = await apiClient.get<PaginatedResponse<Comment>>(
+    const { data } = await apiClient.get<PaginatedResponse<ApiComment>>(
       '/users/me/comments',
       { params: { page, pageSize } },
     );

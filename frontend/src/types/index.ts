@@ -49,6 +49,13 @@ export interface PaginatedResponse<T> {
   page: number;
   pageSize: number;
   totalPages: number;
+  facets?: CatalogFacets;
+}
+
+export interface CatalogFacets {
+  genres: string[];
+  minYear: number;
+  maxYear: number;
 }
 
 export interface LoginRequest {
